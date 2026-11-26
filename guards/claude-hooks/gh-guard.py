@@ -197,9 +197,10 @@ def ask(label, cmd, cwd):
 	try:
 		r = subprocess.run(["osascript",
 			"-e", "on run argv",
-			"-e", "display dialog (item 1 of argv) with title (item 2 of argv) buttons {\"Block\", \"Allow\"} default button \"Block\" cancel button \"Block\" with icon caution giving up after 300",
-			"-e", "if gave up of result then return \"block\"",
-			"-e", "return button returned of result",
+			# Bind the answer to r: an `if` whose test is false leaves `result` undefined.
+			"-e", "set r to (display dialog (item 1 of argv) with title (item 2 of argv) buttons {\"Block\", \"Allow\"} default button \"Block\" cancel button \"Block\" with icon caution giving up after 300)",
+			"-e", "if gave up of r then return \"block\"",
+			"-e", "return button returned of r",
 			"-e", "end run", prompt, f"GitHub: {label}"],
 			capture_output=True, text=True, timeout=310)
 		return r.stdout.strip() == "Allow"
