@@ -25,7 +25,10 @@ DEBUG = os.environ.get("KILL_GUARD_DEBUG") == "1"
 
 TRIGGER = re.compile(r"kill|fuser|launchctl|osascript")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
-WRAPPERS = {"sudo", "time", "nice", "nohup", "command", "exec", "env", "timeout", "caffeinate", "builtin", "doas"}
+STDIN_RUNNERS = SHELLS | {"ssh"}  # a heredoc fed to one of these is a script, not text
+# `<<[-] DELIM`, DELIM bare, quoted or backslashed; not the `<<<` here-string.
+HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|(\\?)([A-Za-z_][\w.-]*))")
+WRAPPERS = {"sudo","time", "nice", "nohup", "command", "exec", "env", "timeout", "caffeinate", "builtin", "doas"}
 XARGS_ARG_OPTS = {"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-J", "-R", "-S"}
 PID_SEARCH = re.compile(r"\b(pgrep|pidof|ps|grep|rg|awk)\b")
 HINT = "Find the exact process first: `pgrep -fl '<pattern>'` (or `ps -p <pid> -o pid,command`), check the list, then `kill <PID>`."
@@ -40,25 +43,29 @@ def log(event, **kw):
 
 
 def strip_heredocs(cmd):
-	"""Drop heredoc bodies (file contents being written), unless the heredoc feeds a shell."""
-	lines, out, i = cmd.split("\n"), [], 0
+	"""cmd without heredoc bodies (file contents being written), plus the parts of those bodies
+	that still run: all of one fed to a shell, $(...) in an unquoted one."""
+	lines, out, runs, i = cmd.split("\n"), [], [], 0
 	while i < len(lines):
 		line = lines[i]
 		out.append(line)
-		m = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
 		i += 1
-		if not m:
-			continue
-		head = line[:m.start()].split()
-		feeds_shell = bool(head) and os.path.basename(head[0]) in SHELLS
-		body = []
-		while i < len(lines) and lines[i].strip() != m.group(1):
-			body.append(lines[i])
-			i += 1
-		i += 1  # terminator
-		if feeds_shell:
-			out.extend(body)
-	return "\n".join(out)
+		for m in HEREDOC.finditer(line):
+			if line.count("((", 0, m.start()) > line.count("))", 0, m.start()):  # a shift in $(( ))
+				continue
+			delim = m.group(2) or m.group(3) or m.group(5)
+			end = next((k for k in range(i, len(lines)) if (lines[k].lstrip("\t") if m.group(1) else lines[k]) == delim), None)
+			if end is None:  # no terminator: not a heredoc we understand, leave the lines in
+				break
+			body = "\n".join(lines[i:end])
+			heads = (strip_prefix(p.split()) for p in re.split(r"[;|&(){}\"'`$]+", line))
+			if any(h and os.path.basename(h[0]) in STDIN_RUNNERS for h in heads):
+				runs.append(body)
+			elif m.group(5) and not m.group(4):  # unquoted delimiter: the shell expands the body
+				runs.extend(lex(body)[1])
+			out.append(lines[end])
+			i = end + 1
+	return "\n".join(out), runs
 
 
 def lex(cmd):
@@ -245,8 +252,9 @@ def check_stage(words, raw, upstream, depth):
 def check(cmd, depth=0):
 	if depth > 4 or not TRIGGER.search(cmd):
 		return None
-	statements, subs = lex(strip_heredocs(cmd))
-	for sub in subs:
+	cmd, runs = strip_heredocs(cmd)
+	statements, subs = lex(cmd)
+	for sub in runs + subs:
 		r = check(sub, depth + 1)
 		if r:
 			return r
