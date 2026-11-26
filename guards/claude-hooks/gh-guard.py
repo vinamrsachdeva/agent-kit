@@ -221,8 +221,13 @@ def check(cmd, depth=0):
 	return None
 
 
+NO_ANSWER = "no answer in 5 minutes"
+BROKEN = "the dialog failed"
+
+
 def ask(label, cmd, cwd):
-	"""Native dialog; True only on a click on Allow. Everything goes in as argv, never as AppleScript."""
+	"""Native dialog. Returns (allowed, why not); allowed only on a click on Allow.
+	Everything goes in as argv, never as AppleScript."""
 	shown = cmd if len(cmd) <= 1500 else cmd[:1500] + " …"
 	prompt = f"Claude Code wants to run {label}\n\nin {cwd}:\n\n{shown}"
 	try:
@@ -234,9 +239,18 @@ def ask(label, cmd, cwd):
 			"-e", "return button returned of r",
 			"-e", "end run", prompt, f"GitHub: {label}"],
 			capture_output=True, text=True, timeout=310)
-		return r.stdout.strip() == "Allow"
-	except (OSError, subprocess.TimeoutExpired):
-		return False
+	except subprocess.TimeoutExpired:
+		return False, NO_ANSWER
+	except OSError as e:
+		return False, f"{BROKEN} ({e})"
+	answer = r.stdout.strip()
+	if answer == "Allow":
+		return True, ""
+	if answer == "block":
+		return False, NO_ANSWER
+	if "(-128)" in r.stderr:  # the cancel button
+		return False, "Block was clicked"
+	return False, f"{BROKEN} ({r.stderr.strip()[-300:] or f'exit {r.returncode}'})"
 
 
 def main():
@@ -249,12 +263,17 @@ def main():
 		if not label:
 			sys.exit(0)
 		cwd = data.get("cwd") or os.getcwd()
-		if ask(label, cmd, cwd):
+		allowed, why = ask(label, cmd, cwd)
+		if allowed:
 			log("allow", command=cmd[:500], label=label)
 			sys.exit(0)  # normal permission flow continues
-		log("deny", command=cmd[:500], label=label)
+		log("deny", command=cmd[:500], label=label, why=why)
+		if why.startswith(BROKEN):
+			todo = "The guard is broken, not the command: tell the user, with this error. They can run the command themselves."
+		else:
+			todo = "It needs a click on Allow in the dialog. Tell the user and wait; they either allow it on a retry or run it themselves."
 		print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-			"permissionDecisionReason": f"gh-guard: blocked `{label}`: it needs a click on Allow in the dialog. Tell the user and wait; they either allow it on a retry or run it themselves."}}))
+			"permissionDecisionReason": f"gh-guard: blocked `{label}`: {why}. {todo}"}}))
 	except Exception:
 		log("hook-error", error=traceback.format_exc()[-1500:])
 		if DEBUG:
