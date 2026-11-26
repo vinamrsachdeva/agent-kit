@@ -4,7 +4,8 @@
 permissions.ask rules for gh don't stop an agent in auto mode (the classifier decides instead),
 which let `gh repo delete` through on 2026-11-20. Like the git pre-push guard, this opens a macOS
 dialog and the command runs only when a human clicks Allow; Block or no answer in 5 min denies it.
-Reads (view/list/status/diff/checks, `gh api` GETs) pass silently.
+Reads (view/list/status/diff/checks, `gh api` GETs) pass silently. So does `gh` text in a heredoc
+body that isn't run: a file being written, a commit message.
 
 Pattern-based: catches accidents, not an agent set on getting around it (aliases, curl to the
 API, scripts on disk). Keep the gh token's scopes small as the second layer.
@@ -22,7 +23,10 @@ import traceback
 LOG = os.path.join(os.path.expanduser("~"), ".claude", "leak-alerts.log")
 DEBUG = os.environ.get("GH_GUARD_DEBUG") == "1"
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
-WRAPPERS = {"sudo", "time", "nice", "nohup", "command", "exec", "env", "timeout", "caffeinate", "builtin", "doas", "xargs"}
+STDIN_RUNNERS = SHELLS | {"ssh"}  # a heredoc fed to one of these is a script, not text
+# `<<[-] DELIM`, DELIM bare, quoted or backslashed; not the `<<<` here-string.
+HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|(\\?)([A-Za-z_][\w.-]*))")
+WRAPPERS = {"sudo","time", "nice", "nohup", "command", "exec", "env", "timeout", "caffeinate", "builtin", "doas", "xargs"}
 
 # subcommand -> actions that need a click. "*" = every action (all of them write or run code).
 RISKY = {
@@ -60,6 +64,32 @@ def log(event, **kw):
 			f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "hook": "gh-guard", "event": event, **kw}) + "\n")
 	except Exception:
 		pass
+
+
+def strip_heredocs(cmd):
+	"""cmd without heredoc bodies (text being written to a file or passed as an argument), plus
+	the parts of those bodies that still run: all of one fed to a shell, $(...) in an unquoted one."""
+	lines, out, runs, i = cmd.split("\n"), [], [], 0
+	while i < len(lines):
+		line = lines[i]
+		out.append(line)
+		i += 1
+		for m in HEREDOC.finditer(line):
+			if line.count("((", 0, m.start()) > line.count("))", 0, m.start()):  # a shift in $(( ))
+				continue
+			delim = m.group(2) or m.group(3) or m.group(5)
+			end = next((k for k in range(i, len(lines)) if (lines[k].lstrip("\t") if m.group(1) else lines[k]) == delim), None)
+			if end is None:  # no terminator: not a heredoc we understand, leave the lines in
+				break
+			body = "\n".join(lines[i:end])
+			heads = (strip_prefix(p.split()) for p in re.split(r"[;|&(){}\"'`$]+", line))
+			if any(h and os.path.basename(h[0]) in STDIN_RUNNERS for h in heads):
+				runs.append(body)
+			elif m.group(5) and not m.group(4):  # unquoted delimiter: the shell expands the body
+				runs.extend(statements(body)[1])
+			out.append(lines[end])
+			i = end + 1
+	return "\n".join(out), runs
 
 
 def statements(cmd):
@@ -161,8 +191,9 @@ def check_gh(args):
 def check(cmd, depth=0):
 	if depth > 4 or not re.search(r"\bgh\b", cmd):
 		return None
+	cmd, runs = strip_heredocs(cmd)
 	parts, subs = statements(cmd)
-	for s in subs:
+	for s in runs + subs:
 		r = check(s, depth + 1)
 		if r:
 			return r
