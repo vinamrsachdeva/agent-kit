@@ -2,6 +2,7 @@
 # agent-kit commit guard, for every repo through the global hooks path (install.sh):
 #   1. identity: the work email only in work repos, and only the work email there;
 #   2. secrets: nothing staged looks like a secret (lib/scan-staged.py);
+#   3. local refs: nothing staged cites skill scaffolding the repo keeps local-only (lib/scan-localrefs.py);
 # then the repo's own .git/hooks/pre-commit, if it has one.
 #
 # The identity check reads local git config, so nothing about your employer lives in this repo:
@@ -44,6 +45,7 @@ if [ -n "$work_email" ]; then
 fi
 
 python3 -I "$here/lib/scan-staged.py" || exit 1
+python3 -I "$here/lib/scan-localrefs.py" || exit 1
 
 # The global hooks path hides the repo's own hooks; run its pre-commit, if any.
 own="$(git rev-parse --git-common-dir)/hooks/pre-commit"
