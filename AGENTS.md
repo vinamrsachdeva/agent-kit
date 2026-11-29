@@ -3,6 +3,7 @@
 ## Response style
 
 - When reporting information to me, be extremely concise and sacrifice grammar for the sake of concision.
+- Before sending any prose reply, invoke the unslop skill and apply it.
 
 ## Pull requests
 
