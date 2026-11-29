@@ -5,6 +5,10 @@
 - When reporting information to me, be extremely concise and sacrifice grammar for the sake of concision.
 - Before sending any prose reply, invoke the unslop skill and apply it.
 
+## Grilling
+
+- Ask each grilling round with the AskUserQuestion tool: up to 4 questions per call, with your recommended answer as the first option and " (Recommended)" at the end of its label. For a bigger round, make several calls in a row. A `grill-cards` Stop hook blocks rounds sent as plain text.
+
 ## Pull requests
 
 - When writing a PR description (new PR, or rewriting/reformatting an existing one), first check the repo for PR guidance (`.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/`, `CONTRIBUTING.md`, `AGENTS.md`/`CLAUDE.md`), then:
