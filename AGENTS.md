@@ -7,7 +7,7 @@
 
 ## Grilling
 
-- Ask each grilling round with the AskUserQuestion tool: up to 4 questions per call, with your recommended answer as the first option and " (Recommended)" at the end of its label. For a bigger round, make several calls in a row. A `grill-cards` Stop hook blocks rounds sent as plain text.
+- Follow the grilling skill exactly as written. The one change is delivery: send each round through the AskUserQuestion tool instead of plain text, with several calls if it has more than 4 questions. A `grill-cards` Stop hook blocks rounds sent as plain text.
 
 ## Pull requests
 

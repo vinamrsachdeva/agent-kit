@@ -11,13 +11,7 @@ import sys
 
 QUESTION = re.compile(r"(❓\s*\*\*Q\d+|^\s*\*\*Q\d+\*\*\s*[-:])", re.MULTILINE)
 
-REASON = """This reply asks grilling questions as plain text. Re-ask the same round with the AskUserQuestion tool instead, and keep your reply text to a one-line lead-in.
-- Max 4 questions per AskUserQuestion call. For a bigger round, make several calls in a row.
-- header: the question title, 12 characters at most.
-- question: the full question body, standing on its own.
-- options: 2 to 4 choices. Put your recommended answer first, with " (Recommended)" at the end of its label, and its reasoning in the description.
-- Open-ended question: offer your recommended answer plus one or two alternatives. The user can always type into "Other".
-- Use multiSelect only when choices are not mutually exclusive."""
+REASON = """This reply asks grilling questions as plain text. Re-send the same round, unchanged, through the AskUserQuestion tool, max 4 questions per call (several calls for more). Delivery is the only change; everything else follows the grilling skill as written. Keep reply text to a one-line lead-in."""
 
 
 def is_prompt(entry):
