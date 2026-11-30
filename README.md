@@ -7,6 +7,8 @@ agent-kit/
 ├── AGENTS.md       # global agent rules → ~/.claude/AGENTS.md
 ├── skills/         # skills → ~/.claude/skills
 │   └── address-review/
+├── bin/            # scripts → ~/.local/bin
+│   └── compacted
 ├── guards/
 │   ├── claude-hooks/            # Claude Code hooks → ~/.claude/hooks
 │   ├── repo-push-guard.sh       # re-adds the push guard in repos with their own hooks folder
@@ -56,6 +58,18 @@ Walks every unresolved review thread on a PR (Copilot, other bots, humans) one a
 - **Run:** `/address-review [pr-number]`. Only you can trigger it. With no number it uses the current branch's PR.
 - **Needs:** `gh`, logged in. Works best alongside [Matt Pocock's skills](https://github.com/mattpocock/skills) (`/tdd`, `/code-review`, `/domain-modeling`, `/grill-with-docs`, `/retro`), which it hands work to.
 - **Best run** in the session that built the PR, so the spec and earlier review findings are in context.
+
+## Tools
+
+### compacted
+
+Prints the summary Claude works from after a chat is compacted: everything before the compaction now reaches the model only as this summary. Shows it as formatted markdown through [glow](https://github.com/charmbracelet/glow) when installed (`brew install glow`), plain text otherwise or when piped.
+
+- `compacted`: in a T3 Code chat's side-panel terminal, the summary for that chat. Elsewhere, a list of recent chats in the current folder (T3 Code titles, `[compacted]` marked) to pick from.
+- `compacted <title words>`: the chat whose T3 Code title contains them, e.g. `compacted listings`.
+- `compacted <session-id | path.jsonl>`: a specific Claude Code transcript.
+- **Needs:** `jq`, `sqlite3`, zsh. Says so when the chat hasn't been compacted.
+- **How it finds the chat:** Claude Code keeps every chat's transcript in `~/.claude/projects/<folder>/<session>.jsonl`, but chats in the same folder share it, and T3 Code doesn't tell its terminal which chat it belongs to. So `compacted` prints a marker and erases it at once, finds the chat terminal log that received it (`~/.t3/userdata/logs/terminals/`, named by base64 thread id), and maps the thread to its Claude session in T3 Code's database. These are T3 Code internals; if an update changes them, it falls back to the list.
 
 ## Guards
 

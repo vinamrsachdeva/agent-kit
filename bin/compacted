@@ -1,0 +1,64 @@
+#!/bin/zsh
+# compacted: print the compact summary Claude currently sees for a chat.
+#   compacted              the chat whose side-panel terminal you're in (T3 Code); else pick from a list
+#   compacted <words>      chat whose T3 Code title contains <words>, e.g. `compacted listings`
+#   compacted <id|path>    a specific Claude session id or .jsonl file
+compacted() {
+  local dir=~/.claude/projects/${PWD//[^a-zA-Z0-9]/-} db=~/.t3/userdata/statev2.sqlite f
+  local -A title
+  local id t g
+  if [[ -r $db ]]; then
+    while IFS=$'\t' read -r id t; do [[ -n $id ]] && title[$id]=$t; done < <(sqlite3 -readonly -separator $'\t' "file:$db?mode=ro" \
+      "select json_extract(p.payload_json,'$.nativeThreadRef.nativeId'), t.title from orchestration_v2_projection_provider_threads p join orchestration_v2_projection_threads t using(thread_id) where t.deleted_at is null" 2>/dev/null)
+  fi
+  local -a files
+  if [[ -n $1 && -f $1 ]]; then f=$1
+  elif [[ -n $1 ]] && files=( ~/.claude/projects/*/$1.jsonl(N) ) && (( $#files )); then f=$files[1]
+  elif [[ -n $1 ]]; then
+    local q=${(L)*}
+    for g in $dir/*.jsonl(N.om); do [[ ${(L)title[${g:t:r}]} == *$q* ]] && files+=$g; done
+    (( $#files )) || { echo "compacted: no chat titled like '$*' in this folder" >&2; return 1; }
+  elif f=$(_compacted_this_chat $db) && [[ -n $f ]]; then :
+  else
+    files=( $dir/*.jsonl(N.om[1,10]) )
+    (( $#files )) || { echo "compacted: no chats found for $PWD" >&2; return 1; }
+  fi
+  if [[ -z $f ]]; then
+    if (( $#files == 1 )); then f=$files[1]
+    else
+      local i=1 c
+      for g in $files; do
+        t=${title[${g:t:r}]}
+        [[ -z $t ]] && t=$(jq -r 'select(.type=="user") | .message.content | if type=="string" then . else (.[]? | select(.type=="text") | .text) end' $g 2>/dev/null | grep -v '^[[:space:]]*<' | grep -m1 . | cut -c1-60)
+        grep -q '"isCompactSummary":true' $g && c='[compacted]' || c='           '
+        printf '%2d) %s %s %s\n' $i "$(date -r $g '+%b %d %H:%M')" "$c" "$t"
+        (( i++ ))
+      done
+      read "i?Which chat? [1] "; f=$files[${i:-1}]
+    fi
+  fi
+  [[ -z $f ]] && { echo "compacted: no transcript found" >&2; return 1; }
+  local out
+  out=$(jq -rs '[.[] | select(.isCompactSummary==true)] | last // empty
+    | .message.content | if type=="string" then . else (.[] | select(.type=="text") | .text) end' "$f")
+  if [[ -z $out ]]; then echo "compacted: not compacted, full history is sent ($f)"; return; fi
+  out=$(print -r -- "$out" | perl -0pe 's{<system-reminder>.*?</system-reminder>\n?}{}gs; s{<artifact-content-authored-by-others/>\n?}{}g')
+  if [[ -t 1 ]] && (( $+commands[glow] )); then print -r -- "$out" | glow -p -w 100 -; else print -r -- "$out"; fi
+}
+
+# Finds the T3 Code chat this terminal belongs to: print a marker, erase it, and see
+# which chat's terminal log (named by base64 thread id) received it.
+_compacted_this_chat() {
+  local db=$1 logs=~/.t3/userdata/logs/terminals mark="compacted-$$-$RANDOM$RANDOM" log n tid id
+  [[ -w /dev/tty && -d $logs && -r $db ]] || return 1
+  { printf '%s\r\e[K' $mark > /dev/tty } 2>/dev/null || return 1
+  for n in {1..20}; do log=$(grep -l -F $mark $logs/terminal_*.log(N.om[1,10]) 2>/dev/null | head -1); [[ -n $log ]] && break; sleep 0.05; done
+  [[ -z $log ]] && return 1
+  n=${log:t:r}; tid=$(print -r -- ${n#terminal_} | base64 -d 2>/dev/null)
+  for id in ${(f)"$(sqlite3 -readonly "file:$db?mode=ro" "select json_extract(payload_json,'$.nativeThreadRef.nativeId') from orchestration_v2_projection_provider_threads where thread_id='$tid' order by updated_at desc" 2>/dev/null)"}; do
+    log=( ~/.claude/projects/*/$id.jsonl(N) ); [[ -n $log[1] ]] && { print -r -- $log[1]; return 0; }
+  done
+  return 1
+}
+
+compacted "$@"
