@@ -1,1 +1,11 @@
-_chain
+#!/bin/bash
+# Runs after every merge, which includes every `git pull` that merges or fast-forwards.
+# Deletes local branches whose PR was merged and whose origin branch is gone (lib/prune-merged.sh),
+# then the repo's own .git/hooks/post-merge, if it has one.
+
+here=$(dirname "$(readlink -f "$0" 2>/dev/null || realpath "$0")")
+"$here/lib/prune-merged.sh" || true
+
+own="$(git rev-parse --git-common-dir)/hooks/post-merge"
+[ -x "$own" ] && exec "$own" "$@"
+exit 0

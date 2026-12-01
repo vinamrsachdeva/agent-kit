@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add claude-permissions.json's ask/deny rules, and agent-kit's PreToolUse hooks, to Claude Code settings files.
+"""Add claude-permissions.json's ask/deny rules, and agent-kit's hooks, to Claude Code settings files.
 
   merge-permissions.py <settings.json>...
 
@@ -15,9 +15,11 @@ from pathlib import Path
 RULES = json.loads((Path(__file__).resolve().parent / "claude-permissions.json").read_text())
 # Hooks wired in by install (kill-guard is still wired by hand; see README).
 HOOKS = [
-    {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -I ~/.claude/hooks/push-guard.py", "timeout": 15}]},
+    ("PreToolUse", {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -I ~/.claude/hooks/push-guard.py", "timeout": 15}]}),
     # Waits up to 5 min for a click in its dialog.
-    {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -I ~/.claude/hooks/gh-guard.py", "timeout": 320}]},
+    ("PreToolUse", {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -I ~/.claude/hooks/gh-guard.py", "timeout": 320}]}),
+    # New chats only, not resume or compact; returns at once and cleans up in the background.
+    ("SessionStart", {"matcher": "startup", "hooks": [{"type": "command", "command": "~/.claude/hooks/branch-cleanup.sh", "timeout": 10}]}),
 ]
 
 for arg in sys.argv[1:]:
@@ -33,11 +35,10 @@ for arg in sys.argv[1:]:
         new = [r for r in rules if r not in have]
         have.extend(new)
         added += len(new)
-    pre = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
-    wired = {h.get("command") for e in pre for h in e.get("hooks", [])}
-    for entry in HOOKS:
-        if entry["hooks"][0]["command"] not in wired:
-            pre.append(entry)
+    for event, entry in HOOKS:
+        have = settings.setdefault("hooks", {}).setdefault(event, [])
+        if entry["hooks"][0]["command"] not in {h.get("command") for e in have for h in e.get("hooks", [])}:
+            have.append(entry)
             added += 1
     if not added:
         print(f"{path}: permissions and hooks up to date")
