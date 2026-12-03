@@ -43,7 +43,10 @@ compacted() {
     | .message.content | if type=="string" then . else (.[] | select(.type=="text") | .text) end' "$f")
   if [[ -z $out ]]; then echo "compacted: not compacted, full history is sent ($f)"; return; fi
   out=$(print -r -- "$out" | perl -0pe 's{<system-reminder>.*?</system-reminder>\n?}{}gs; s{<artifact-content-authored-by-others/>\n?}{}g')
-  if [[ -t 1 ]] && (( $+commands[glow] )); then print -r -- "$out" | glow -p -w 100 -; else print -r -- "$out"; fi
+  if [[ -t 1 ]] && (( $+commands[glow] )); then
+    local w=$(tput cols 2>/dev/null); (( w > 0 )) || w=80; (( w > 100 )) && w=100
+    print -r -- "$out" | glow -p -w $(( w - 2 )) -
+  else print -r -- "$out"; fi
 }
 
 # Finds the T3 Code chat this terminal belongs to: print a marker, erase it, and see
