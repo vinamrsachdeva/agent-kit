@@ -3,7 +3,10 @@
 #   compacted              the chat whose side-panel terminal you're in (T3 Code); else pick from a list
 #   compacted <words>      chat whose T3 Code title contains <words>, e.g. `compacted listings`
 #   compacted <id|path>    a specific Claude session id or .jsonl file
+#   compacted -e [...]     edit that summary in $EDITOR; Claude sees the edit once the chat is resumed or restarted
 compacted() {
+  local edit=0
+  [[ $1 == (-e|--edit) ]] && { edit=1; shift; }
   local dir=~/.claude/projects/${PWD//[^a-zA-Z0-9]/-} db=~/.t3/userdata/statev2.sqlite f
   local -A title
   local id t g
@@ -38,6 +41,7 @@ compacted() {
     fi
   fi
   [[ -z $f ]] && { echo "compacted: no transcript found" >&2; return 1; }
+  (( edit )) && { _compacted_edit $f; return; }
   local out
   out=$(jq -rs '[.[] | select(.isCompactSummary==true)] | last // empty
     | .message.content | if type=="string" then . else (.[] | select(.type=="text") | .text) end' "$f")
@@ -47,6 +51,36 @@ compacted() {
     local w=$(tput cols 2>/dev/null); (( w > 0 )) || w=80; (( w > 100 )) && w=100
     print -r -- "$out" | glow -p -w $(( w - 2 )) -
   else print -r -- "$out"; fi
+}
+
+# Copies the latest compact summary out raw (system reminders included), opens it in
+# $EDITOR, and writes it back into that one transcript line. The file is re-read at write
+# time, so lines Claude appended while you edited are kept.
+_compacted_edit() {
+  local f=$1 n tmp
+  n=$(grep -n '"isCompactSummary":true' $f | tail -1 | cut -d: -f1)
+  [[ -z $n ]] && { echo "compacted: not compacted, nothing to edit ($f)" >&2; return 1; }
+  tmp=$(mktemp -t compacted).md
+  sed -n "${n}p" $f | jq -r '.message.content | if type=="string" then . else map(.text // empty) | join("\n") end' > $tmp || return 1
+  cp $tmp $tmp.orig
+  if [[ -t 0 && -t 1 ]] || ! { : </dev/tty } 2>/dev/null; then ${=VISUAL:-${EDITOR:-vim}} $tmp
+  else ${=VISUAL:-${EDITOR:-vim}} $tmp </dev/tty >/dev/tty; fi
+  if cmp -s $tmp $tmp.orig; then echo "compacted: no changes"; rm -f $tmp $tmp.orig; return; fi
+  cp $f $f.bak-$(date +%Y%m%d-%H%M%S)
+  python3 - $f $n $tmp <<'PY' || return 1
+import sys, json
+f, n, s = sys.argv[1], int(sys.argv[2]) - 1, open(sys.argv[3]).read()
+L = open(f).read().split('\n')
+o = json.loads(L[n])
+if not o.get('isCompactSummary'): sys.exit('compacted: transcript changed under the edit, not saved')
+c = o['message']['content']
+if s.endswith('\n') and not (isinstance(c, str) and c.endswith('\n')): s = s[:-1]  # jq -r adds one
+o['message']['content'] = s
+L[n] = json.dumps(o, ensure_ascii=False, separators=(',', ':'))
+open(f, 'w').write('\n'.join(L))
+PY
+  rm -f $tmp $tmp.orig
+  echo "compacted: saved ($f, backup alongside). Claude sees it after the chat is resumed or restarted."
 }
 
 # Finds the T3 Code chat this terminal belongs to: print a marker, erase it, and see

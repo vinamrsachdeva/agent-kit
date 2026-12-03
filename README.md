@@ -68,6 +68,7 @@ Prints the summary Claude works from after a chat is compacted: everything befor
 - `compacted`: in a T3 Code chat's side-panel terminal, the summary for that chat. Elsewhere, a list of recent chats in the current folder (T3 Code titles, `[compacted]` marked) to pick from.
 - `compacted <title words>`: the chat whose T3 Code title contains them, e.g. `compacted listings`.
 - `compacted <session-id | path.jsonl>`: a specific Claude Code transcript.
+- `compacted -e [...]`: edit that summary in `$EDITOR` (raw, system reminders included) and write it back into the transcript, with a timestamped backup next to it. A running chat keeps its history in memory, so Claude sees the edit only once the chat is resumed or restarted. Edit while the chat is idle.
 - **Needs:** `jq`, `sqlite3`, zsh. Says so when the chat hasn't been compacted.
 - **How it finds the chat:** Claude Code keeps every chat's transcript in `~/.claude/projects/<folder>/<session>.jsonl`, but chats in the same folder share it, and T3 Code doesn't tell its terminal which chat it belongs to. So `compacted` prints a marker and erases it at once, finds the chat terminal log that received it (`~/.t3/userdata/logs/terminals/`, named by base64 thread id), and maps the thread to its Claude session in T3 Code's database. These are T3 Code internals; if an update changes them, it falls back to the list.
 
