@@ -8,6 +8,7 @@
 ## Grilling
 
 - Follow the grilling skill exactly as written. The one change is delivery: send each round through the AskUserQuestion tool instead of plain text, with several calls if it has more than 4 questions. A `grill-cards` Stop hook blocks rounds sent as plain text.
+- Card text renders as Markdown, and a single newline collapses into a space. In the final card that summarizes the session and asks me to confirm, put each decision on its own `- ` bullet and separate groups with blank lines.
 
 ## Pull requests
 
