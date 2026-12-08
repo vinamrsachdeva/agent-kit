@@ -19,6 +19,8 @@ HOOKS = [
     # Waits up to 5 min for a click in its dialog.
     ("PreToolUse", {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -I ~/.claude/hooks/gh-guard.py", "timeout": 320}]}),
     # New chats only, not resume or compact; returns at once and cleans up in the background.
+    # Re-renders a local Wayfinder map's map.html after an edit to the map or a ticket.
+    ("PostToolUse", {"matcher": "Write|Edit|MultiEdit", "hooks": [{"type": "command", "command": "python3 -I ~/.claude/hooks/wayfinder-render.py", "timeout": 30}]}),
     ("SessionStart", {"matcher": "startup", "hooks": [{"type": "command", "command": "~/.claude/hooks/branch-cleanup.sh", "timeout": 10}]}),
 ]
 

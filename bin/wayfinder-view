@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""wayfinder-view: render a local Wayfinder map as one HTML page and open it.
+
+  wayfinder-view                 every map under ./.scratch/ (or the map in the current folder)
+  wayfinder-view <dir>           <dir>/map.md, or every <dir>/.scratch/*/map.md
+  wayfinder-view -n [<dir>]      write the page without opening it
+
+Reads the local-markdown tracker format: <effort>/map.md plus <effort>/issues/NN-slug.md,
+each ticket starting with `Type:`, `Status:`, `Assignee:` and `Blocked by:` lines.
+Writes <effort>/map.html next to map.md. The markdown stays the only source; re-run to refresh.
+"""
+import html
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HEADER_RE = re.compile(r"^([A-Z][A-Za-z ]*):\s*(.*)$")
+
+
+def parse_ticket(path):
+    lines = path.read_text().splitlines()
+    title, fields, body_start = path.stem, {}, len(lines)
+    for i, line in enumerate(lines):
+        if line.startswith("# ") and title == path.stem:
+            title = line[2:].strip()
+        elif line.startswith("## "):
+            body_start = i
+            break
+        elif m := HEADER_RE.match(line):
+            fields[m.group(1).lower()] = m.group(2).strip()
+    num = path.name.split("-", 1)[0]
+    blockers = [b.zfill(len(num)) for b in re.findall(r"\d+", fields.get("blocked by", ""))]
+    return {
+        "num": num,
+        "file": f"issues/{path.name}",
+        "title": title,
+        "type": fields.get("type", "").lower(),
+        "status": fields.get("status", "open").lower() or "open",
+        "assignee": fields.get("assignee", ""),
+        "blockedBy": blockers,
+        "body": "\n".join(lines[body_start:]).strip(),
+    }
+
+
+def split_sections(text):
+    """map.md -> (title, {heading: body})."""
+    title, sections, cur = "Wayfinder map", {}, None
+    for line in text.splitlines():
+        if line.startswith("# ") and cur is None:
+            title = re.sub(r"^Map:\s*", "", line[2:].strip())
+        elif line.startswith("## "):
+            cur = line[3:].strip()
+            sections[cur] = []
+        elif cur is not None:
+            sections[cur].append(line)
+    return title, {k: "\n".join(v).strip() for k, v in sections.items()}
+
+
+def build(effort):
+    title, sections = split_sections((effort / "map.md").read_text())
+    tickets = [parse_ticket(p) for p in sorted((effort / "issues").glob("*.md"))]
+    by_num = {t["num"]: t for t in tickets}
+    out_of_scope = set(re.findall(r"issues/(\d+)-", sections.get("Out of scope", "")))
+    for t in tickets:
+        open_blockers = [b for b in t["blockedBy"] if by_num.get(b, {}).get("status") != "resolved"]
+        if t["num"] in out_of_scope:
+            t["state"] = "out of scope"
+        elif t["status"] in ("resolved", "closed", "done"):
+            t["state"] = "resolved"
+        elif t["status"] == "claimed" or t["assignee"]:
+            t["state"] = "claimed"
+        elif open_blockers:
+            t["state"] = "blocked"
+        else:
+            t["state"] = "frontier"
+        t["openBlockers"] = open_blockers
+    data = {"title": title, "effort": effort.name, "sections": sections, "tickets": tickets}
+    page = TEMPLATE.replace("__TITLE__", html.escape(title)).replace(
+        "__DATA__", json.dumps(data).replace("</", "<\\/")
+    )
+    out = effort / "map.html"
+    out.write_text(page)
+    return out
+
+
+def find_efforts(root):
+    if (root / "map.md").is_file():
+        return [root]
+    return sorted(p.parent for p in root.glob(".scratch/*/map.md")) or sorted(
+        p.parent for p in root.glob("*/map.md")
+    )
+
+
+def main(argv):
+    open_page = "-n" not in argv
+    args = [a for a in argv if a != "-n"]
+    if any(a in ("-h", "--help") for a in args):
+        print(__doc__.strip())
+        return 0
+    root = Path(args[0] if args else ".").resolve()
+    efforts = find_efforts(root)
+    if not efforts:
+        print(f"wayfinder-view: no map.md in {root} or {root}/.scratch/*/", file=sys.stderr)
+        return 1
+    for effort in efforts:
+        out = build(effort)
+        print(out)
+        if open_page:
+            subprocess.run(["open", str(out)], check=False)
+    return 0
+
+
+TEMPLATE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<style>
+:root {
+  --bg: #fafaf9; --panel: #ffffff; --text: #1c1917; --muted: #78716c; --border: #e7e5e4;
+  --frontier: #15803d; --frontier-bg: #dcfce7;
+  --claimed: #a16207; --claimed-bg: #fef9c3;
+  --blocked: #b91c1c; --blocked-bg: #fee2e2;
+  --resolved: #6d28d9; --resolved-bg: #ede9fe;
+  --oos: #57534e; --oos-bg: #e7e5e4;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c0a09; --panel: #1c1917; --text: #f5f5f4; --muted: #a8a29e; --border: #292524;
+    --frontier: #4ade80; --frontier-bg: #14532d;
+    --claimed: #facc15; --claimed-bg: #422006;
+    --blocked: #f87171; --blocked-bg: #450a0a;
+    --resolved: #c4b5fd; --resolved-bg: #2e1065;
+    --oos: #d6d3d1; --oos-bg: #292524;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 24px; margin: 0 0 4px; }
+h2 { font-size: 17px; margin: 32px 0 10px; }
+a { color: inherit; }
+.muted { color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+.dest { margin-top: 14px; }
+.counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+.counts button { cursor: pointer; border: 1px solid var(--border); background: var(--panel);
+  color: var(--text); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; }
+.counts button.on { outline: 2px solid var(--text); }
+.tag { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 12px;
+  font-weight: 600; white-space: nowrap; }
+.s-frontier { color: var(--frontier); background: var(--frontier-bg); }
+.s-claimed { color: var(--claimed); background: var(--claimed-bg); }
+.s-blocked { color: var(--blocked); background: var(--blocked-bg); }
+.s-resolved { color: var(--resolved); background: var(--resolved-bg); }
+.s-out-of-scope { color: var(--oos); background: var(--oos-bg); }
+.type { font-size: 12px; color: var(--muted); border: 1px solid var(--border);
+  border-radius: 4px; padding: 0 6px; }
+.graph { overflow-x: auto; }
+.graph svg { max-width: 100%; height: auto; }
+details.ticket { background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  margin: 8px 0; }
+details.ticket > summary { cursor: pointer; padding: 10px 14px; display: flex; flex-wrap: wrap;
+  gap: 8px; align-items: center; list-style: none; }
+details.ticket > summary::-webkit-details-marker { display: none; }
+details.ticket[open] > summary { border-bottom: 1px solid var(--border); }
+.num { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ttl { font-weight: 600; flex: 1 1 260px; }
+.meta { width: 100%; font-size: 13px; color: var(--muted); }
+.tbody { padding: 4px 16px 12px; overflow-x: auto; }
+.tbody h2 { font-size: 15px; margin: 16px 0 6px; }
+.md ul { padding-left: 22px; }
+.md code { font-size: 13px; }
+.md table { border-collapse: collapse; }
+.md td, .md th { border: 1px solid var(--border); padding: 4px 8px; }
+.ticket.flash { outline: 2px solid var(--text); }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <div class="muted" id="sub"></div>
+  <div class="panel dest md" id="dest"></div>
+  <div class="counts" id="counts"></div>
+
+  <h2>Frontier</h2>
+  <div id="frontier"></div>
+
+  <h2>Dependency graph</h2>
+  <div class="panel graph"><pre class="mermaid" id="graph"></pre></div>
+
+  <h2>Tickets</h2>
+  <div id="tickets"></div>
+
+  <div id="sections"></div>
+</main>
+<script>
+const DATA = __DATA__;
+const STATES = ["frontier", "claimed", "blocked", "resolved", "out of scope"];
+const cls = s => "s-" + s.replace(/ /g, "-");
+const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const byNum = Object.fromEntries(DATA.tickets.map(t => [t.num, t]));
+const md = s => {
+  // links to sibling ticket files jump to that ticket on this page
+  const out = window.marked ? marked.parse(s || "") : "<pre>" + esc(s || "") + "</pre>";
+  return out.replace(/href="issues\/(\d+)-[^"]*\.md"/g, 'href="#t-$1"');
+};
+const tag = s => `<span class="tag ${cls(s)}">${s}</span>`;
+const link = n => byNum[n] ? `<a href="#t-${n}">${esc(byNum[n].title)}</a>` : esc(n);
+
+document.getElementById("title").textContent = DATA.title;
+document.getElementById("sub").textContent = `${DATA.effort} · ${DATA.tickets.length} tickets`;
+document.getElementById("dest").innerHTML = "<strong>Destination</strong>" + md(DATA.sections["Destination"]);
+
+// counts double as filters
+let filter = null;
+const counts = document.getElementById("counts");
+function drawCounts() {
+  counts.innerHTML = STATES.map(s => {
+    const n = DATA.tickets.filter(t => t.state === s).length;
+    return n ? `<button data-s="${s}" class="${filter === s ? "on" : ""}">${tag(s)} ${n}</button>` : "";
+  }).join("");
+}
+counts.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  filter = filter === b.dataset.s ? null : b.dataset.s;
+  drawCounts();
+  document.querySelectorAll("details.ticket").forEach(d =>
+    d.classList.toggle("hidden", !!filter && d.dataset.state !== filter));
+});
+drawCounts();
+
+const fr = DATA.tickets.filter(t => t.state === "frontier");
+document.getElementById("frontier").innerHTML = fr.length
+  ? `<div class="panel">${fr.map((t, i) => `<div>${i === 0 ? "<strong>Next:</strong> " : ""}${link(t.num)} <span class="type">${esc(t.type)}</span></div>`).join("")}</div>`
+  : `<div class="panel muted">Nothing takeable: every open ticket is claimed or blocked.</div>`;
+
+document.getElementById("tickets").innerHTML = DATA.tickets.map(t => {
+  const blockers = t.blockedBy.length
+    ? "Blocked by: " + t.blockedBy.map(b => link(b) + (t.openBlockers.includes(b) ? "" : " ✓")).join(", ")
+    : "No blockers";
+  const blocks = DATA.tickets.filter(o => o.blockedBy.includes(t.num)).map(o => link(o.num));
+  return `<details class="ticket" id="t-${t.num}" data-state="${t.state}">
+    <summary><span class="num">${t.num}</span><span class="ttl">${esc(t.title)}</span>
+      <span class="type">${esc(t.type)}</span>${tag(t.state)}
+      <span class="meta">${blockers}${blocks.length ? " · Unblocks: " + blocks.join(", ") : ""}${t.assignee ? " · " + esc(t.assignee) : ""}</span>
+    </summary>
+    <div class="tbody md">${md(t.body)}<p class="muted"><a href="${t.file}">${t.file}</a></p></div>
+  </details>`;
+}).join("");
+
+// open and highlight a ticket when jumped to
+function reveal() {
+  const el = document.getElementById(location.hash.slice(1));
+  if (!el || !el.matches("details.ticket")) return;
+  el.open = true; el.classList.remove("hidden");
+  el.scrollIntoView({block: "start"});
+  el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200);
+}
+window.addEventListener("hashchange", reveal);
+
+const order = ["Notes", "Decisions so far", "Not yet specified", "Out of scope"];
+const rest = Object.keys(DATA.sections).filter(k => k !== "Destination" && !order.includes(k));
+document.getElementById("sections").innerHTML = [...order, ...rest]
+  .filter(k => DATA.sections[k] !== undefined)
+  .map(k => `<h2>${esc(k)}</h2><div class="panel md">${md(DATA.sections[k].replace(/<!--[\s\S]*?-->/g, "")) || '<span class="muted">Empty</span>'}</div>`)
+  .join("");
+
+// dependency graph: an edge from each blocker to the ticket it blocks
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const lbl = t => `"${t.num} ${t.title.replace(/"/g, "'")}"`;
+let g = "flowchart LR\n";
+DATA.tickets.forEach(t => { g += `  n${t.num}[${lbl(t)}]:::${cls(t.state)}\n  click n${t.num} "#t-${t.num}"\n`; });
+DATA.tickets.forEach(t => t.blockedBy.forEach(b => { if (byNum[b]) g += `  n${b} --> n${t.num}\n`; }));
+STATES.forEach(s => {
+  const k = s === "out of scope" ? "oos" : s;
+  g += `  classDef ${cls(s)} fill:${css("--" + k + "-bg")},stroke:${css("--" + k)},color:${css("--" + k)}\n`;
+});
+document.getElementById("graph").textContent = g;
+if (window.mermaid) {
+  mermaid.initialize({startOnLoad: false, theme: dark ? "dark" : "default", securityLevel: "loose",
+    themeVariables: {fontSize: "16px"}, flowchart: {htmlLabels: true, wrappingWidth: 200}});
+  mermaid.run({nodes: [document.getElementById("graph")]}).then(reveal);
+} else {
+  reveal();
+}
+</script>
+</body>
+</html>
+"""
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

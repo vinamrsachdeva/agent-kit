@@ -8,7 +8,8 @@ agent-kit/
 ├── skills/         # skills → ~/.claude/skills
 │   └── address-review/
 ├── bin/            # scripts → ~/.local/bin
-│   └── compacted
+│   ├── compacted
+│   └── wayfinder-view
 ├── guards/
 │   ├── claude-hooks/            # Claude Code hooks → ~/.claude/hooks
 │   ├── repo-push-guard.sh       # re-adds the push guard in repos with their own hooks folder
@@ -71,6 +72,15 @@ Prints the summary Claude works from after a chat is compacted: everything befor
 - `compacted -e [...]`: edit that summary in `$EDITOR` (raw, system reminders included) and write it back into the transcript, with a timestamped backup next to it. A running chat keeps its history in memory, so Claude sees the edit only once the chat is resumed or restarted. Edit while the chat is idle.
 - **Needs:** `jq`, `sqlite3`, zsh. Says so when the chat hasn't been compacted.
 - **How it finds the chat:** Claude Code keeps every chat's transcript in `~/.claude/projects/<folder>/<session>.jsonl`, but chats in the same folder share it, and T3 Code doesn't tell its terminal which chat it belongs to. So `compacted` prints a marker and erases it at once, finds the chat terminal log that received it (`~/.t3/userdata/logs/terminals/`, named by base64 thread id), and maps the thread to its Claude session in T3 Code's database. These are T3 Code internals; if an update changes them, it falls back to the list.
+
+### wayfinder-view
+
+Renders a [Wayfinder](https://github.com/mattpocock/skills) map kept in the local-markdown tracker (`<effort>/map.md` plus `<effort>/issues/NN-slug.md`) as one HTML page: the destination, status counts that filter the tickets, the frontier, a dependency graph coloured by status, every ticket with its blockers by name, and the map's decisions, fog and out-of-scope sections. Ticket state comes from each file's `Status:`, `Assignee:` and `Blocked by:` lines. The markdown stays the only source; the page is a view of it.
+
+- `wayfinder-view`: every `.scratch/*/map.md` under the current folder (or the map in it). Writes `map.html` next to each `map.md` and opens it.
+- `wayfinder-view <dir>`: one effort folder, or a repo root. `-n` writes without opening.
+- **Auto-refresh:** a Claude Code `PostToolUse` hook (`guards/claude-hooks/wayfinder-render.py`) re-renders the page whenever Claude writes or edits the map or a ticket; reload the tab to see it. Edits made through Bash don't trigger it. `install.sh` wires it into both profiles.
+- **Needs:** `python3`. The page loads `marked` and `mermaid` from jsDelivr; offline it shows raw text and no graph.
 
 ## Guards
 
