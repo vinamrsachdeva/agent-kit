@@ -3,6 +3,7 @@
 
   wayfinder-view                 every map under ./.scratch/ (or the map in the current folder)
   wayfinder-view <dir>           <dir>/map.md, or every <dir>/.scratch/*/map.md
+When it finds several maps, it writes a page for each but opens only those with open tickets.
   wayfinder-view -n [<dir>]      write the page without opening it
 
 Reads the local-markdown tracker format: <effort>/map.md plus <effort>/issues/NN-slug.md,
@@ -82,7 +83,8 @@ def build(effort):
     )
     out = effort / "map.html"
     out.write_text(page)
-    return out
+    finished = bool(tickets) and all(t["state"] in ("resolved", "out of scope") for t in tickets)
+    return out, finished
 
 
 def find_efforts(root):
@@ -104,8 +106,12 @@ def main(argv):
     if not efforts:
         print(f"wayfinder-view: no map.md in {root} or {root}/.scratch/*/", file=sys.stderr)
         return 1
+    pointed_at_one = efforts == [root]
     for effort in efforts:
-        out = build(effort)
+        out, finished = build(effort)
+        if finished and not pointed_at_one:
+            print(f"{out} (finished, not opened)")
+            continue
         print(out)
         if open_page:
             subprocess.run(["open", str(out)], check=False)

@@ -77,8 +77,8 @@ Prints the summary Claude works from after a chat is compacted: everything befor
 
 Renders a [Wayfinder](https://github.com/mattpocock/skills) map kept in the local-markdown tracker (`<effort>/map.md` plus `<effort>/issues/NN-slug.md`) as one HTML page: the destination, status counts that filter the tickets, the frontier, a dependency graph coloured by status, every ticket with its blockers by name, and the map's decisions, fog and out-of-scope sections. Ticket state comes from each file's `Status:`, `Assignee:` and `Blocked by:` lines. The markdown stays the only source; the page is a view of it.
 
-- `wayfinder-view`: every `.scratch/*/map.md` under the current folder (or the map in it). Writes `map.html` next to each `map.md` and opens it.
-- `wayfinder-view <dir>`: one effort folder, or a repo root. `-n` writes without opening.
+- `wayfinder-view`: every `.scratch/*/map.md` under the current folder (or the map in it). Writes `map.html` next to each `map.md`, and opens those that still have open tickets.
+- `wayfinder-view <dir>`: one effort folder, or a repo root. Naming a single map's folder opens it even when finished. `-n` writes without opening.
 - **Auto-refresh:** a Claude Code `PostToolUse` hook (`guards/claude-hooks/wayfinder-render.py`) re-renders the page whenever Claude writes or edits the map or a ticket; reload the tab to see it. After a Bash command it can't tell which files changed, so it re-renders any map near the working directory (the folder itself, `.scratch/*/` and its direct subfolders) whose markdown is newer than its `map.html`. A Bash edit to a map elsewhere needs a manual `wayfinder-view`. `install.sh` wires it into both profiles.
 - **Needs:** `python3`. The page loads `marked` and `mermaid` from jsDelivr; offline it shows raw text and no graph.
 
