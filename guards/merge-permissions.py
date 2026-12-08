@@ -20,7 +20,7 @@ HOOKS = [
     ("PreToolUse", {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 -I ~/.claude/hooks/gh-guard.py", "timeout": 320}]}),
     # New chats only, not resume or compact; returns at once and cleans up in the background.
     # Re-renders a local Wayfinder map's map.html after an edit to the map or a ticket.
-    ("PostToolUse", {"matcher": "Write|Edit|MultiEdit", "hooks": [{"type": "command", "command": "python3 -I ~/.claude/hooks/wayfinder-render.py", "timeout": 30}]}),
+    ("PostToolUse", {"matcher": "Write|Edit|MultiEdit|Bash", "hooks": [{"type": "command", "command": "python3 -I ~/.claude/hooks/wayfinder-render.py", "timeout": 30}]}),
     ("SessionStart", {"matcher": "startup", "hooks": [{"type": "command", "command": "~/.claude/hooks/branch-cleanup.sh", "timeout": 10}]}),
 ]
 
@@ -39,8 +39,13 @@ for arg in sys.argv[1:]:
         added += len(new)
     for event, entry in HOOKS:
         have = settings.setdefault("hooks", {}).setdefault(event, [])
-        if entry["hooks"][0]["command"] not in {h.get("command") for e in have for h in e.get("hooks", [])}:
+        cmd = entry["hooks"][0]["command"]
+        mine = [e for e in have if cmd in {h.get("command") for h in e.get("hooks", [])}]
+        if not mine:
             have.append(entry)
+            added += 1
+        elif mine[0].get("matcher") != entry.get("matcher"):  # matcher changed in a later version
+            mine[0]["matcher"] = entry.get("matcher")
             added += 1
     if not added:
         print(f"{path}: permissions and hooks up to date")
