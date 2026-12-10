@@ -5,6 +5,10 @@
   wayfinder-view <dir>           <dir>/map.md, or every <dir>/.scratch/*/map.md
 When it finds several maps, it writes a page for each but opens only those with open tickets.
   wayfinder-view -n [<dir>]      write the page without opening it
+  wayfinder-view --status [<dir>]
+                                 write nothing; print one line of ticket counts per map:
+                                 wayfinder-status <effort>: frontier=N claimed=N blocked=N done=N total=N
+                                 (done = resolved + out of scope)
 
 Reads the local-markdown tracker format: <effort>/map.md plus <effort>/issues/NN-slug.md,
 each ticket starting with `Type:`, `Status:`, `Assignee:` and `Blocked by:` lines.
@@ -59,7 +63,8 @@ def split_sections(text):
     return title, {k: "\n".join(v).strip() for k, v in sections.items()}
 
 
-def build(effort):
+def classify(effort):
+    """-> (title, sections, tickets), each ticket with its state and open blockers."""
     title, sections = split_sections((effort / "map.md").read_text())
     tickets = [parse_ticket(p) for p in sorted((effort / "issues").glob("*.md"))]
     by_num = {t["num"]: t for t in tickets}
@@ -77,6 +82,19 @@ def build(effort):
         else:
             t["state"] = "frontier"
         t["openBlockers"] = open_blockers
+    return title, sections, tickets
+
+
+def status_line(effort):
+    _, _, tickets = classify(effort)
+    n = {s: sum(t["state"] == s for t in tickets) for s in ("frontier", "claimed", "blocked")}
+    done = sum(t["state"] in ("resolved", "out of scope") for t in tickets)
+    return (f"wayfinder-status {effort}: frontier={n['frontier']} claimed={n['claimed']} "
+            f"blocked={n['blocked']} done={done} total={len(tickets)}")
+
+
+def build(effort):
+    title, sections, tickets = classify(effort)
     data = {"title": title, "effort": effort.name, "sections": sections, "tickets": tickets}
     page = TEMPLATE.replace("__TITLE__", html.escape(title)).replace(
         "__DATA__", json.dumps(data).replace("</", "<\\/")
@@ -97,7 +115,8 @@ def find_efforts(root):
 
 def main(argv):
     open_page = "-n" not in argv
-    args = [a for a in argv if a != "-n"]
+    status = "--status" in argv
+    args = [a for a in argv if a not in ("-n", "--status")]
     if any(a in ("-h", "--help") for a in args):
         print(__doc__.strip())
         return 0
@@ -106,6 +125,10 @@ def main(argv):
     if not efforts:
         print(f"wayfinder-view: no map.md in {root} or {root}/.scratch/*/", file=sys.stderr)
         return 1
+    if status:
+        for effort in efforts:
+            print(status_line(effort))
+        return 0
     pointed_at_one = efforts == [root]
     for effort in efforts:
         out, finished = build(effort)
