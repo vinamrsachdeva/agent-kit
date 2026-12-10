@@ -12,6 +12,8 @@ When it finds several maps, it writes a page for each but opens only those with 
 
 Reads the local-markdown tracker format: <effort>/map.md plus <effort>/issues/NN-slug.md,
 each ticket starting with `Type:`, `Status:`, `Assignee:` and `Blocked by:` lines.
+A `Blocked by:` entry is a ticket number on this map (`07`) or on a sibling map named by its
+title or folder (`Crane full scope 07`).
 Writes <effort>/map.html next to map.md. The markdown stays the only source; re-run to refresh.
 """
 import html
@@ -22,6 +24,22 @@ import sys
 from pathlib import Path
 
 HEADER_RE = re.compile(r"^([A-Z][A-Za-z ]*):\s*(.*)$")
+BLOCKER_RE = re.compile(r"(.*?)[\s#]*(\d+)")
+RESOLVED = ("resolved", "closed", "done")
+
+
+def parse_blockers(text, width):
+    """`03, Crane full scope 07` -> (["03"], [{"map": "Crane full scope", "num": "07"}])."""
+    local, external = [], []
+    for entry in text.split(","):
+        m = BLOCKER_RE.fullmatch(entry.strip())
+        if not m:
+            local += [d.zfill(width) for d in re.findall(r"\d+", entry)]
+        elif m.group(1):
+            external.append({"map": m.group(1).strip(), "num": m.group(2)})
+        else:
+            local.append(m.group(2).zfill(width))
+    return local, external
 
 
 def parse_ticket(path):
@@ -36,7 +54,7 @@ def parse_ticket(path):
         elif m := HEADER_RE.match(line):
             fields[m.group(1).lower()] = m.group(2).strip()
     num = path.name.split("-", 1)[0]
-    blockers = [b.zfill(len(num)) for b in re.findall(r"\d+", fields.get("blocked by", ""))]
+    blockers, external = parse_blockers(fields.get("blocked by", ""), len(num))
     return {
         "num": num,
         "file": f"issues/{path.name}",
@@ -45,6 +63,7 @@ def parse_ticket(path):
         "status": fields.get("status", "open").lower() or "open",
         "assignee": fields.get("assignee", ""),
         "blockedBy": blockers,
+        "external": external,
         "body": "\n".join(lines[body_start:]).strip(),
     }
 
@@ -63,6 +82,23 @@ def split_sections(text):
     return title, {k: "\n".join(v).strip() for k, v in sections.items()}
 
 
+def resolve_external(effort, ref):
+    """A blocker on a sibling map -> {label, href, resolved}. Unknown map or ticket counts as open."""
+    for m in sorted(effort.parent.glob("*/map.md")):
+        other = m.parent
+        if other == effort:
+            continue
+        title = split_sections(m.read_text())[0]
+        if ref["map"].lower() not in (title.lower(), other.name.lower()):
+            continue
+        for p in sorted((other / "issues").glob("*.md")):
+            if p.name.split("-", 1)[0].lstrip("0") == ref["num"].lstrip("0"):
+                t = parse_ticket(p)
+                return {"label": f"{title}: {t['title']}", "href": f"../{other.name}/map.html#t-{t['num']}",
+                        "resolved": t["status"] in RESOLVED}
+    return {"label": f"{ref['map']} {ref['num']} (not found)", "href": "", "resolved": False}
+
+
 def classify(effort):
     """-> (title, sections, tickets), each ticket with its state and open blockers."""
     title, sections = split_sections((effort / "map.md").read_text())
@@ -70,14 +106,15 @@ def classify(effort):
     by_num = {t["num"]: t for t in tickets}
     out_of_scope = set(re.findall(r"issues/(\d+)-", sections.get("Out of scope", "")))
     for t in tickets:
-        open_blockers = [b for b in t["blockedBy"] if by_num.get(b, {}).get("status") != "resolved"]
+        open_blockers = [b for b in t["blockedBy"] if by_num.get(b, {}).get("status") not in RESOLVED]
+        t["external"] = [resolve_external(effort, ref) for ref in t["external"]]
         if t["num"] in out_of_scope:
             t["state"] = "out of scope"
-        elif t["status"] in ("resolved", "closed", "done"):
+        elif t["status"] in RESOLVED:
             t["state"] = "resolved"
         elif t["status"] == "claimed" or t["assignee"]:
             t["state"] = "claimed"
-        elif open_blockers:
+        elif open_blockers or not all(x["resolved"] for x in t["external"]):
             t["state"] = "blocked"
         else:
             t["state"] = "frontier"
@@ -272,8 +309,9 @@ document.getElementById("frontier").innerHTML = fr.length
   : `<div class="panel muted">Nothing takeable: every open ticket is claimed or blocked.</div>`;
 
 document.getElementById("tickets").innerHTML = DATA.tickets.map(t => {
-  const blockers = t.blockedBy.length
-    ? "Blocked by: " + t.blockedBy.map(b => link(b) + (t.openBlockers.includes(b) ? "" : " ✓")).join(", ")
+  const ext = t.external.map(x => (x.href ? `<a href="${x.href}">${esc(x.label)}</a>` : esc(x.label)) + (x.resolved ? " ✓" : ""));
+  const blockers = t.blockedBy.length || ext.length
+    ? "Blocked by: " + [...t.blockedBy.map(b => link(b) + (t.openBlockers.includes(b) ? "" : " ✓")), ...ext].join(", ")
     : "No blockers";
   const blocks = DATA.tickets.filter(o => o.blockedBy.includes(t.num)).map(o => link(o.num));
   return `<details class="ticket" id="t-${t.num}" data-state="${t.state}">
