@@ -6,7 +6,8 @@ My agent setup: global agent rules, skills, and guards.
 agent-kit/
 ├── AGENTS.md       # global agent rules → ~/.claude/AGENTS.md
 ├── skills/         # skills → ~/.claude/skills
-│   └── address-review/
+│   ├── address-review/
+│   └── wayfinder-loop/
 ├── bin/            # scripts → ~/.local/bin
 │   ├── compacted
 │   └── wayfinder-view
@@ -51,6 +52,7 @@ npx skills add vinamrsachdeva/agent-kit
 | Skill | What it does |
 | --- | --- |
 | [address-review](skills/address-review/SKILL.md) | Settle every unresolved review thread on a PR, bot or human |
+| [wayfinder-loop](skills/wayfinder-loop/SKILL.md) | Work a local Wayfinder map one ticket per fresh session, hands-off, in one T3 Code chat |
 
 ### address-review
 
@@ -59,6 +61,14 @@ Walks every unresolved review thread on a PR (Copilot, other bots, humans) one a
 - **Run:** `/address-review [pr-number]`. Only you can trigger it. With no number it uses the current branch's PR.
 - **Needs:** `gh`, logged in. Works best alongside [Matt Pocock's skills](https://github.com/mattpocock/skills) (`/tdd`, `/code-review`, `/domain-modeling`, `/grill-with-docs`, `/retro`), which it hands work to.
 - **Best run** in the session that built the PR, so the spec and earlier review findings are in context.
+
+### wayfinder-loop
+
+Replaces the `/clear`, `/wayfinder <map>`, repeat cycle after charting a [Wayfinder](https://github.com/mattpocock/skills) map. Each run follows wayfinder's **Work through the map** for one ticket, then sends `/wayfinder-loop <map>` back to its own T3 Code chat through T3's `t3_thread_send` with `freshContext` (T3's `/clear`), queued behind the current turn. The chat keeps going on its own; HITL questions come as AskUserQuestion cards, which T3 Code surfaces as needing you. It stops when no ticket is takeable: the map is clear, or what's left is claimed or blocked, and it names those.
+
+- **Run:** `/wayfinder-loop [map folder]` in the chat that charted the map (it queues a fresh run first) or a new one. With no folder it picks the `.scratch/*` map with frontier tickets, asking if there are several.
+- **Stop hook** (`guards/claude-hooks/wayfinder-loop.py`): a run that resolved its ticket but didn't queue the next gets sent back to do it. A run whose ticket is still open, waiting on you, stops normally; the loop resumes once your reply closes the ticket. `install.sh` wires it into both profiles.
+- **Needs:** T3 Code (it reads `T3CODE_THREAD_ID`), the local-markdown tracker, `wayfinder-view`. One loop per map: two loops on one map would both take the first frontier ticket.
 
 ## Tools
 
@@ -79,6 +89,7 @@ Renders a [Wayfinder](https://github.com/mattpocock/skills) map kept in the loca
 
 - `wayfinder-view`: every `.scratch/*/map.md` under the current folder (or the map in it). Writes `map.html` next to each `map.md`, and opens those that still have open tickets.
 - `wayfinder-view <dir>`: one effort folder, or a repo root. Naming a single map's folder opens it even when finished. `-n` writes without opening.
+- `wayfinder-view --status [<dir>]`: writes nothing; prints one line of ticket counts per map (`frontier=… claimed=… blocked=… done=… total=…`). `wayfinder-loop` uses it to decide whether to keep going.
 - **Auto-refresh:** a Claude Code `PostToolUse` hook (`guards/claude-hooks/wayfinder-render.py`) re-renders the page whenever Claude writes or edits the map or a ticket; reload the tab to see it. After a Bash command it can't tell which files changed, so it re-renders any map near the working directory (the folder itself, `.scratch/*/` and its direct subfolders) whose markdown is newer than its `map.html`. A Bash edit to a map elsewhere needs a manual `wayfinder-view`. `install.sh` wires it into both profiles.
 - **Needs:** `python3`. The page loads `marked` and `mermaid` from jsDelivr; offline it shows raw text and no graph.
 
