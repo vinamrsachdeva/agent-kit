@@ -2,16 +2,16 @@
 name: address-review
 description: "Address every unresolved review thread on a PR, bot or human: one at a time, the user's call (or the agent's, in auto mode), fixes, issues, replies."
 disable-model-invocation: true
-argument-hint: "[auto] [pr-number]"
+argument-hint: "[--auto] [pr-number]"
 ---
 
 Settle every unresolved review thread on a PR. You gather the facts, the user makes the calls. Every thread ends with a fix or a reply.
 
-**Auto mode**: when `$ARGUMENTS` contains `auto`, you make every call yourself. At each gate below, take your own recommendation and keep going; the user sees the result in step 6.
+**Auto mode**: when the first word of `$ARGUMENTS` is exactly `--auto`, you make every call yourself. At each gate below, take your own recommendation and keep going; the user sees the result in step 6.
 
 ## 1. Gather
 
-1. PR is the number in `$ARGUMENTS`, else the current branch's PR: `gh pr view --json number,title,baseRefName,headRefOid,url`. Record `headRefOid` as **BASE_SHA**, the fixed point for step 4.
+1. PR is the first word of `$ARGUMENTS` after any `--auto`, else the current branch's PR: `gh pr view --json number,title,baseRefName,headRefOid,url`. Record `headRefOid` as **BASE_SHA**, the fixed point for step 4.
 2. Fetch threads with GraphQL (REST cannot see `isResolved`), paging on `endCursor`:
 
    ```

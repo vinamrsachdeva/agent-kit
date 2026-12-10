@@ -59,7 +59,7 @@ npx skills add vinamrsachdeva/agent-kit
 Walks every unresolved review thread on a PR (Copilot, other bots, humans) one at a time: shows the full comment, checks its claim against the code and the spec, and proposes a bucket: real bug, style/naming, disagree, already handled, defer, design change, spec was wrong. You make the call; it fixes and commits locally (bugs via TDD) before moving on. Once every item is settled, it files issues for deferred and design items, reviews the fix commits, pushes, and posts the replies after your "go". It resolves bot threads only; human threads stay open for their reviewer.
 
 - **Run:** `/address-review [pr-number]`. Only you can trigger it. With no number it uses the current branch's PR.
-- **Auto:** `/address-review auto [pr-number]` takes its own recommendation at every gate (buckets, review findings, the go) and pushes and replies without asking. The final summary lists each thread's bucket and reason so you can audit.
+- **Auto:** `/address-review --auto [pr-number]` takes its own recommendation at every gate (buckets, review findings, the go) and pushes and replies without asking. The final summary lists each thread's bucket and reason so you can audit.
 - **Needs:** `gh`, logged in. Works best alongside [Matt Pocock's skills](https://github.com/mattpocock/skills) (`/tdd`, `/code-review`, `/domain-modeling`, `/grill-with-docs`, `/retro`), which it hands work to.
 - **Best run** in the session that built the PR, so the spec and earlier review findings are in context.
 
